@@ -1,23 +1,3 @@
-// ============================================================
-// TABLE OF CONTENTS
-// 1.1 Import Section
-// 1.2 Export Default Function
-//     2.1 State Section
-//     2.2 Function Section
-//         3.1 getLocation   (expo-location)
-//         3.2 pickDocument  (expo-document-picker)
-//         3.3 toggleCamera / takePhoto (expo-camera)
-//     2.3 Main Render Section
-//         4.1 Lokasi & jarak ke kedai
-//         4.2 Kamera (izin, preview, ganti depan/belakang)
-//         4.3 Dokumen (nama, ukuran, MIME, URI)
-// 1.3 Stylesheet Section
-// Library tambahan di luar modul:
-//   - expo-local-authentication (sidik jari saat checkout, di order.tsx)
-//   - expo-haptics (getaran saat tombol ditekan)
-// ============================================================
-
-// 1.1 IMPORT SECTION
 import { Ionicons } from '@expo/vector-icons';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as DocumentPicker from 'expo-document-picker';
@@ -29,11 +9,11 @@ import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import SunsetBackground from '@/components/sunset-background';
+import { Palette } from '@/constants/senja';
+import { usePalette, useStyles } from '@/context/theme';
 
-// Titik kedai Siko Kopi (UMM Malang)
 const KEDAI = { latitude: -7.9213, longitude: 112.5996 };
 
-// Rumus haversine: jarak dua koordinat dalam km
 const distanceKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
   const rad = (d: number) => (d * Math.PI) / 180;
   const a =
@@ -42,11 +22,11 @@ const distanceKm = (lat1: number, lon1: number, lat2: number, lon2: number): num
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-// 1.2 EXPORT DEFAULT FUNCTION
 export default function DeviceScreen() {
+  const Senja = usePalette();
+  const styles = useStyles(makeStyles);
   const router = useRouter();
 
-  // 2.1 STATE SECTION
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [document, setDocument] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -55,8 +35,6 @@ export default function DeviceScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const cameraRef = useRef<CameraView>(null);
 
-  // 2.2 FUNCTION SECTION
-  // 3.1 Minta izin lokasi, lalu ambil posisi sekarang
   const getLocation = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const { status } = await Location.requestForegroundPermissionsAsync();
@@ -70,7 +48,6 @@ export default function DeviceScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  // 3.2 Pilih file; tidak butuh izin. Cek canceled dulu sebelum ambil assets[0]
   const pickDocument = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const result = await DocumentPicker.getDocumentAsync({});
@@ -79,7 +56,6 @@ export default function DeviceScreen() {
     }
   };
 
-  // 3.3 Ganti kamera depan/belakang dan ambil foto
   const toggleCamera = () => {
     Haptics.selectionAsync();
     setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
@@ -98,18 +74,16 @@ export default function DeviceScreen() {
     ? distanceKm(location.coords.latitude, location.coords.longitude, KEDAI.latitude, KEDAI.longitude)
     : null;
 
-  // 2.3 MAIN RENDER SECTION
   return (
     <SunsetBackground narrow>
       <SafeAreaView style={styles.container}>
         <ScrollView contentContainerStyle={styles.content}>
           <Pressable onPress={() => router.back()} style={styles.back} hitSlop={8}>
-            <Ionicons name="arrow-back" size={22} color="#1E1024" />
+            <Ionicons name="arrow-back" size={22} color={Senja.ink} />
             <Text style={styles.backText}>Kembali</Text>
           </Pressable>
           <Text style={styles.title}>Fitur Perangkat</Text>
 
-          {/* 4.1 LOKASI */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>📍 Jarak ke Kedai</Text>
             <Pressable style={styles.button} onPress={getLocation}>
@@ -129,7 +103,6 @@ export default function DeviceScreen() {
             )}
           </View>
 
-          {/* 4.2 KAMERA */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>📷 Foto Produk / Bukti Pesanan</Text>
             {!permission ? (
@@ -158,7 +131,6 @@ export default function DeviceScreen() {
             {photoUri && <Image source={{ uri: photoUri }} style={styles.photo} />}
           </View>
 
-          {/* 4.3 DOKUMEN */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>📄 Upload Dokumen</Text>
             <Pressable style={styles.button} onPress={pickDocument}>
@@ -179,29 +151,28 @@ export default function DeviceScreen() {
   );
 }
 
-// 1.3 STYLESHEET SECTION
-const brutal = {
+const brutal = (Senja: Palette) => ({
   borderWidth: 3,
-  borderColor: '#1E1024',
-  shadowColor: '#1E1024',
+  borderColor: Senja.ink,
+  shadowColor: Senja.ink,
   shadowOpacity: 1,
   shadowRadius: 0,
   shadowOffset: { width: 4, height: 4 },
   borderRadius: 10,
-};
+} as const);
 
-const styles = StyleSheet.create({
+const makeStyles = (Senja: Palette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
   content: { padding: 20, paddingBottom: 60 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  backText: { fontWeight: '700', color: '#1E1024' },
-  title: { fontSize: 24, fontWeight: '900', color: '#1E1024', marginVertical: 12 },
-  card: { ...brutal, backgroundColor: '#FFF1DC', padding: 14, marginBottom: 16, gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: '900', color: '#1E1024' },
-  button: { ...brutal, backgroundColor: '#FFD23F', paddingVertical: 10, alignItems: 'center' },
-  buttonText: { fontWeight: '800', color: '#1E1024' },
-  info: { fontSize: 13, color: '#5A4A60' },
-  highlight: { fontSize: 14, fontWeight: '800', color: '#1E1024', marginTop: 6 },
+  backText: { fontWeight: '700', color: Senja.ink },
+  title: { fontSize: 24, fontWeight: '900', color: Senja.ink, marginVertical: 12 },
+  card: { ...brutal(Senja), backgroundColor: Senja.cream, padding: 14, marginBottom: 16, gap: 8 },
+  cardTitle: { fontSize: 16, fontWeight: '900', color: Senja.ink },
+  button: { ...brutal(Senja), backgroundColor: Senja.yellow, paddingVertical: 10, alignItems: 'center' },
+  buttonText: { fontWeight: '800', color: Senja.ink },
+  info: { fontSize: 13, color: Senja.inkSoft },
+  highlight: { fontSize: 14, fontWeight: '800', color: Senja.ink, marginTop: 6 },
   camera: { flex: 1, height: 320, borderRadius: 10, overflow: 'hidden' },
   row: { flexDirection: 'row', gap: 8, marginTop: 8 },
   flex: { flex: 1 },

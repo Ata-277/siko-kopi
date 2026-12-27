@@ -1,15 +1,13 @@
-import { Product, products as localProducts } from '@/data/products';
+import { Category, Product, products as localProducts } from '@/data/products';
 import { ApiCoffee, CoffeeType } from '@/types/coffee';
+import { applyPromos, getTodayPromos } from '@/lib/promo';
 import { supabase } from '@/lib/supabase';
 import { delay } from '@/utils/delay';
 
 const BASE_URL = 'https://api.sampleapis.com/coffee';
 
-// API tidak punya harga, jadi dibuat tetap (deterministik) dari id: Rp16.000 - Rp22.000
 const priceFor = (id: number): number => 16000 + (id % 7) * 1000;
 
-// Ubah data API (ApiCoffee) menjadi bentuk Product milik aplikasi.
-// Id iced digeser 1000 supaya tidak bentrok dengan id hot di keranjang.
 const toProduct = (coffee: ApiCoffee, type: CoffeeType): Product => {
   const id = type === 'hot' ? coffee.id : coffee.id + 1000;
   return {
@@ -21,10 +19,8 @@ const toProduct = (coffee: ApiCoffee, type: CoffeeType): Product => {
   };
 };
 
-// Pembungkus fetch dalam Promise: resolve kalau sukses, reject kalau gagal
 function fetchCoffeeList(type: CoffeeType): Promise<ApiCoffee[]> {
   return new Promise((resolve, reject) => {
-    // Kalau server terlalu lama, anggap gagal
     const timer = setTimeout(() => reject(new Error('Server terlalu lama merespons')), 8000);
 
     fetch(`${BASE_URL}/${type}`)
@@ -40,7 +36,6 @@ function fetchCoffeeList(type: CoffeeType): Promise<ApiCoffee[]> {
   });
 }
 
-// Baris tabel products di Supabase
 interface ProductRow {
   id: number;
   name: string;
@@ -48,33 +43,60 @@ interface ProductRow {
   price: number;
   image: string | null;
   emoji: string | null;
+  category?: Category;
+  is_available?: boolean;
+  stock_left?: number | null;
+  is_hidden?: boolean;
+  kcal?: number | null;
+  tasting?: string | null;
+  allergens?: string | null;
+  created_by?: string | null;
+  created_at?: string;
 }
 
-// async/await: ambil menu dari tabel products di Supabase.
-// Kalau gagal atau tabel kosong, coba API sampleapis, lalu menu lokal.
-export async function getProducts(): Promise<Product[]> {
-  await delay(300); // supaya loading terlihat
+const NEW_DAYS = 14;
 
-  const { data, error } = await supabase.from('products').select('*').order('id');
+// Baris Supabase tanpa gambar memakai foto menu lokal dengan nama yang sama.
+const localImageFor = (name: string): string =>
+  localProducts.find((p) => p.name.toLowerCase() === name.trim().toLowerCase())?.image ?? '';
+
+// live = dari database kafe. Menu cadangan hanya untuk dilihat: id-nya beda, jadi tidak boleh dipesan.
+// promosRead = false: promo tidak terbaca, jadi harga yang tampil harga normal.
+export async function getProducts(): Promise<{ products: Product[]; live: boolean; promosRead: boolean }> {
+  await delay(300);
+
+  const [{ data, error }, promos] = await Promise.all([
+    // Lewati data uji performa ("... Varian 13" dst); filter yang sama ada di fungsi todays_promos.
+    supabase.from('products').select('*').not('name', 'match', ' Varian [0-9]+$').order('id'),
+    getTodayPromos(),
+  ]);
   if (!error && data && data.length > 0) {
-    return (data as ProductRow[]).map((row) => ({
+    const rows = (data as ProductRow[]).map((row) => ({
       id: row.id,
       name: row.name,
       description: row.description ?? '',
       price: row.price,
-      image: row.image ?? '', // kosong = tampil emoji
+      image: row.image || localImageFor(row.name),
       emoji: row.emoji ?? undefined,
+      category: row.category,
+      available: (row.is_available ?? true) && row.stock_left !== 0,
+      switchedOff: row.is_available === false,
+      stockLeft: row.stock_left ?? undefined,
+      hidden: row.is_hidden ?? false,
+      // Hanya menu yang ditambah admin lewat aplikasi; menu bawaan tidak dianggap baru.
+      isNew: !!row.created_by && !!row.created_at && Date.now() - new Date(row.created_at).getTime() < NEW_DAYS * 86_400_000,
+      kcal: row.kcal ?? undefined,
+      tasting: row.tasting ?? undefined,
+      allergens: row.allergens ?? undefined,
     }));
+    return { products: applyPromos(rows, promos), live: true, promosRead: promos !== null };
   }
 
   try {
     const [hot, iced] = await Promise.all([fetchCoffeeList('hot'), fetchCoffeeList('iced')]);
-    return [
-      ...hot.map((c) => toProduct(c, 'hot')),
-      ...iced.map((c) => toProduct(c, 'iced')),
-    ];
+    return { products: [...hot.map((c) => toProduct(c, 'hot')), ...iced.map((c) => toProduct(c, 'iced'))], live: false, promosRead: false };
   } catch {
-    return localProducts;
+    return { products: localProducts, live: false, promosRead: false };
   }
 }
 

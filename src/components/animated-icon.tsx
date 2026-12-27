@@ -33,7 +33,8 @@ export function AnimatedSplashOverlay() {
     },
   });
 
-  const image = <Image style={styles.image} source={require('@/assets/images/expo-logo.png')} />;
+  // Sama dengan splash native (app.json: splash-icon.png, lebar 200, latar #FFD6A5) supaya tidak ada kedipan.
+  const image = <Image style={styles.splashImage} source={require('@/assets/images/splash-icon.png')} />;
 
   return animate ? (
     <Animated.View
@@ -127,6 +128,7 @@ const styles = StyleSheet.create({
     height: 128,
     zIndex: 100,
   },
+  splashImage: { width: 200, height: 200 },
   image: {
     width: 76,
     height: 71,
@@ -140,7 +142,7 @@ const styles = StyleSheet.create({
   },
   splashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#208AEF',
+    backgroundColor: '#FFD6A5',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1000,

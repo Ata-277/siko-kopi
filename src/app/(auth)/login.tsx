@@ -1,266 +1,235 @@
-import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AuthInput, AuthTabs, Reveal, SwapText } from '@/components/auth-form';
+import Brutal from '@/components/brutal';
+import Bump from '@/components/bump';
+import NameCup from '@/components/name-cup';
+import PopIn from '@/components/pop-in';
+import Rise from '@/components/rise';
 import SunsetBackground from '@/components/sunset-background';
+import { Text } from '@/components/text';
+import ThemeToggle from '@/components/theme-toggle';
+import { Btn, Notice } from '@/components/ui';
+import { Fixed, Palette, SKY } from '@/constants/senja';
+import { useAuth } from '@/context/auth-context';
+import { usePalette, useStyles, useThemeMode } from '@/context/theme';
+import { useDayPhase } from '@/hooks/use-day-phase';
+import { useFadingColor } from '@/hooks/use-fading-color';
+import { AuthField, AuthValues, checkAll, checkField, cleanNickname, cupName, FieldErrors, fieldsFor, NICKNAME_MAX, PASSWORD_MIN, problemOf } from '@/lib/auth-form';
 import { supabase } from '@/lib/supabase';
 
-type Role = 'pelanggan' | 'barista' | 'bos';
-const ROLES: Role[] = ['pelanggan', 'barista', 'bos'];
-const CALLSIGN_PATTERN = /^[a-zA-Z0-9_]{3,15}$/;
+// Pendaftaran publik selalu pelanggan; role staf diatur admin di Supabase.
+const DEFAULT_ROLE = 'pelanggan';
 
-interface Message {
-  type: 'error' | 'info';
-  text: string;
-}
-
-// Ubah pesan error Supabase menjadi bahasa yang mudah dipahami
-const translateError = (error: unknown): string => {
-  const raw = error instanceof Error ? error.message : '';
-
-  if (raw.includes('Invalid login credentials')) return 'Email atau kata sandi salah';
-  if (raw.includes('already registered')) return 'Email ini sudah terdaftar';
-  if (raw.includes('Email not confirmed')) return 'Email belum dikonfirmasi';
-  if (raw.includes('at least 6 characters')) return 'Kata sandi minimal 6 karakter';
-  if (raw.includes('invalid format') || raw.includes('Unable to validate email')) {
-    return 'Format email tidak valid';
-  }
-  if (raw.includes('Signups not allowed')) return 'Pendaftaran sedang ditutup';
-  if (raw.includes('rate limit')) return 'Terlalu banyak percobaan, tunggu sebentar';
-  if (raw.includes('Failed to fetch') || raw.includes('Network request failed')) {
-    return 'Tidak ada koneksi internet';
-  }
-  return 'Gagal, coba lagi';
-};
+type Shakes = Partial<Record<AuthField, number>>;
+type InputRef = React.ComponentRef<typeof TextInput>;
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-  const [nama, setNama] = useState<string>('');
-  const [callsign, setCallsign] = useState<string>('');
-  const [role, setRole] = useState<Role>('pelanggan');
-  const [isRegistering, setIsRegistering] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [message, setMessage] = useState<Message | null>(null);
+  const Senja = usePalette();
+  const styles = useStyles(makeStyles);
+  const { continueAsGuest } = useAuth();
+  const phase = useDayPhase();
+  // Mode gelap: langitnya sama dengan layar sambutan, berganti tiap waktu.
+  const dark = useThemeMode() === 'dark';
+  const sky = useFadingColor(SKY.dark[phase ?? 'sore'], !!phase);
+  // HP pendek: sapaannya mengecil supaya tombol Masuk tetap terlihat tanpa menggulir.
+  const short = useWindowDimensions().height < 720;
+  const [registering, setRegistering] = useState(false);
+  const [values, setValues] = useState<AuthValues>({ nickname: '', nama: '', email: '', password: '' });
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [shakes, setShakes] = useState<Shakes>({});
+  const [message, setMessage] = useState<{ text: string; ok?: boolean; toLogin?: boolean } | null>(null);
+  const [busy, setBusy] = useState<'submit' | 'reset' | 'done' | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const nicknameRef = useRef<InputRef>(null);
+  const namaRef = useRef<InputRef>(null);
+  const emailRef = useRef<InputRef>(null);
+  const passwordRef = useRef<InputRef>(null);
 
-  const switchMode = () => {
-    setIsRegistering((prev) => !prev);
+  const focus = (field: AuthField) => ({ nickname: nicknameRef, nama: namaRef, email: emailRef, password: passwordRef })[field].current?.focus();
+
+  const change = (field: AuthField) => (text: string) => {
+    setValues((v) => ({ ...v, [field]: text }));
+    setErrors((e) => ({ ...e, [field]: undefined }));
+    setMessage(null);
+  };
+  // Diperiksa saat meninggalkan kolom yang sudah diisi; kolom kosong baru ditegur saat dikirim.
+  const leave = (field: AuthField) => () => {
+    if (values[field].trim()) setErrors((e) => ({ ...e, [field]: checkField(field, values[field], registering) ?? undefined }));
+  };
+  const reject = (found: FieldErrors) => {
+    const wrong = fieldsFor(registering).filter((f) => found[f]);
+    setErrors(found);
+    setShakes((s) => ({ ...s, ...Object.fromEntries(wrong.map((f) => [f, (s[f] ?? 0) + 1])) }));
+    if (wrong[0]) focus(wrong[0]);
+  };
+  const switchTo = (toRegister: boolean) => {
+    if (toRegister === registering) return;
+    setRegistering(toRegister);
+    setErrors({});
     setMessage(null);
   };
 
-  const handleAuth = async () => {
-    if (loading) return; // cegah kirim dua kali
+  const fail = (error: unknown) => {
+    const problem = problemOf(error);
+    if (problem.field) reject({ [problem.field]: problem.text });
+    else setMessage({ text: problem.text, toLogin: problem.registered });
+  };
 
-    // Bersihkan spasi yang sering ikut terketik dari autocomplete keyboard
-    const cleanEmail = email.trim();
-    const cleanNama = nama.trim();
-    const cleanCallsign = callsign.trim();
-    const cleanPassword = password.trim();
-
-    if (cleanEmail === '' || cleanPassword === '') {
-      setMessage({ type: 'error', text: 'Email dan kata sandi wajib diisi' });
-      return;
-    }
-    if (isRegistering && cleanNama === '') {
-      setMessage({ type: 'error', text: 'Nama wajib diisi' });
-      return;
-    }
-    if (isRegistering && cleanCallsign === '') {
-      setMessage({ type: 'error', text: 'Callsign wajib diisi' });
-      return;
-    }
-    if (isRegistering && !CALLSIGN_PATTERN.test(cleanCallsign)) {
-      setMessage({ type: 'error', text: 'Callsign 3-15 karakter: huruf, angka, atau _' });
-      return;
-    }
-    if (isRegistering && !ROLES.includes(role)) {
-      setMessage({ type: 'error', text: 'Pilih role yang valid' });
-      return;
-    }
-    if (isRegistering && cleanPassword.length < 6) {
-      setMessage({ type: 'error', text: 'Kata sandi minimal 6 karakter' });
-      return;
-    }
-
-    setLoading(true);
+  const resetPassword = async () => {
+    if (busy) return;
+    const email = values.email.trim();
+    const wrong = checkField('email', email, false);
+    if (wrong) return reject({ email: email ? wrong : 'Isi emailmu dulu. Tautannya dikirim ke sana.' });
+    setBusy('reset');
     setMessage(null);
-
     try {
-      if (isRegistering) {
-        // Daftar: nama disimpan sebagai metadata pengguna
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      // Server sengaja tidak memberi tahu apakah emailnya terdaftar.
+      setMessage({ ok: true, text: 'Kalau email itu terdaftar, tautan ganti kata sandi sudah dikirim. Cek juga folder spam.' });
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    const found = checkAll(values, registering);
+    if (Object.keys(found).length > 0) return reject(found);
+    const email = values.email.trim();
+    const password = values.password.trim();
+    setBusy('submit');
+    setErrors({});
+    setMessage(null);
+    // Berhasil masuk: tombolnya tetap tercentang sampai halaman ini diganti.
+    let entered = true;
+    try {
+      if (registering) {
         const { data, error } = await supabase.auth.signUp({
-          email: cleanEmail,
-          password : cleanPassword,
-          // Custom user metadata: tersimpan di user.user_metadata
-          options: { data: { nama: cleanNama, callsign: cleanCallsign, role } },
+          email,
+          password,
+          options: { data: { nama: values.nama.trim(), nickname: cleanNickname(values.nickname), role: DEFAULT_ROLE } },
         });
         if (error) throw error;
-
-        // Kalau konfirmasi email aktif, sesi belum ada sampai email dikonfirmasi
         if (!data.session) {
-          setMessage({
-            type: 'info',
-            text: 'Akun dibuat. Cek email untuk konfirmasi, lalu masuk.',
-          });
-          setIsRegistering(false);
-          setPassword('');
+          entered = false;
+          setRegistering(false);
+          setValues((v) => ({ ...v, password: '' }));
+          setMessage({ ok: true, text: 'Akunmu sudah dibuat. Buka tautan yang kami kirim ke emailmu, lalu masuk di sini.' });
         }
-        // Kalau sesi sudah ada, penjaga rute di _layout langsung membuka beranda
       } else {
-        // Masuk: setelah berhasil, onAuthStateChange memperbarui AuthContext
-        const { error } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: cleanPassword,
-        });
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
     } catch (error) {
-      setMessage({ type: 'error', text: translateError(error) });
+      entered = false;
+      fail(error);
     } finally {
-      setLoading(false);
+      setBusy(entered ? 'done' : null);
     }
   };
 
+  const field = (name: AuthField) => ({
+    value: values[name],
+    onChangeText: change(name),
+    onBlur: leave(name),
+    error: errors[name],
+    shake: shakes[name],
+    editable: !busy,
+  });
+  const longEnough = values.password.trim().length >= PASSWORD_MIN;
+
   return (
     <SunsetBackground narrow>
-      <SafeAreaView style={styles.container}>
-        <KeyboardAvoidingView
-          style={styles.container}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <ScrollView
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Image source={require('../../../assets/images/logo.png')} style={styles.logoImage} />
-            <Text style={styles.logo}>Siko Kopi</Text>
-            <Text style={styles.subtitle}>
-              {isRegistering ? 'Buat akun baru' : 'Masuk ke akunmu'}
-            </Text>
+      {dark && <Animated.View style={[StyleSheet.absoluteFill, sky]} />}
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+            <View style={styles.header}>
+              <Brutal bg={Fixed.yellow} radius={10} offset={3} innerStyle={styles.back} label="Kembali" onPress={() => (router.canGoBack() ? router.back() : router.replace('/intro'))}>
+                <Ionicons name="chevron-back" size={24} color={Fixed.ink} />
+              </Brutal>
+              <ThemeToggle />
+            </View>
 
-            <View style={styles.card}>
-              <Text style={styles.title}>{isRegistering ? 'Daftar' : 'Masuk'}</Text>
-
-              {isRegistering && (
-                <View style={styles.field}>
-                  <Text style={styles.label}>Nama</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={nama}
-                    onChangeText={setNama}
-                    placeholder="Nama"
-                    placeholderTextColor="#9A8CA0"
-                    autoCapitalize="words"
-                    editable={!loading}
-                  />
+            {/* Gelasnya berdiri di atas meja kasir; formulirnya adalah mejanya. */}
+            <View style={styles.greeting}>
+              <SwapText heading style={[styles.title, short && styles.titleShort]} text={registering ? 'Mau dipanggil siapa?' : 'Ngopi lagi, yuk'} />
+              <View style={styles.cupRow}>
+                <View style={styles.words}>
+                  <SwapText style={styles.subtitle} text={registering ? 'Barista memanggil nama ini saat pesananmu siap.' : 'Stempel dan vouchermu masih tersimpan.'} />
                 </View>
-              )}
-
-              {isRegistering && (
-                <View style={styles.field}>
-                  <Text style={styles.label}>Callsign</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={callsign}
-                    onChangeText={setCallsign}
-                    placeholder="contoh: kopi_lover"
-                    placeholderTextColor="#9A8CA0"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!loading}
-                  />
-                </View>
-              )}
-
-              {isRegistering && (
-                <View style={styles.field}>
-                  <Text style={styles.label}>Role</Text>
-                  <View style={styles.roleRow}>
-                    {ROLES.map((r) => (
-                      <Pressable
-                        key={r}
-                        onPress={() => setRole(r)}
-                        disabled={loading}
-                        style={[styles.roleChip, role === r && styles.roleChipActive]}
-                      >
-                        <Text style={styles.roleText}>{r}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              <View style={styles.field}>
-                <Text style={styles.label}>Email</Text>
-                <TextInput
-                  style={styles.input}
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="nama@email.com"
-                  placeholderTextColor="#9A8CA0"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!loading}
-                />
+                {/* Gelasnya melonjak saat berganti Masuk/Daftar dan saat ada kabar. */}
+                <Bump on={`${registering} ${message?.text ?? ''} ${busy === 'done'}`} style={styles.cup}>
+                  <NameCup phase={phase} scale={short ? 0.85 : 1.3} name={cupName(values, registering)} placeholder={registering ? 'Namamu' : 'Punya siapa?'} />
+                </Bump>
               </View>
+            </View>
 
-              <View style={styles.field}>
-                <Text style={styles.label}>Kata sandi</Text>
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Minimal 6 karakter"
-                  placeholderTextColor="#9A8CA0"
-                  secureTextEntry
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!loading}
-                  onSubmitEditing={handleAuth}
-                />
-              </View>
+            <SafeAreaView style={styles.counter} edges={['bottom']}>
+              <Rise index={0}><AuthTabs labels={['Masuk', 'Daftar']} index={registering ? 1 : 0} disabled={!!busy} onChange={(i) => switchTo(i === 1)} /></Rise>
+
+              <Reveal open={registering}>
+                <AuthInput ref={nicknameRef} label="Nama panggilan" placeholder="Contoh: Rara" {...field('nickname')} maxLength={NICKNAME_MAX} autoCapitalize="words" autoCorrect={false} autoComplete="name-given" textContentType="nickname" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => focus('nama')} />
+                <AuthInput ref={namaRef} label="Nama lengkap" {...field('nama')} autoCapitalize="words" autoComplete="name" textContentType="name" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => focus('email')} />
+              </Reveal>
+
+              <Rise index={1}><AuthInput ref={emailRef} label="Email" placeholder="nama@email.com" {...field('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => focus('password')} /></Rise>
+
+              <Rise index={2}><AuthInput
+                ref={passwordRef}
+                label="Kata sandi"
+                {...field('password')}
+                helper={registering ? (longEnough ? 'Panjangnya sudah pas.' : 'Minimal 6 karakter') : undefined}
+                helperDone={longEnough}
+                labelRight={!registering && (
+                  <Pressable onPress={resetPassword} disabled={!!busy} hitSlop={14} accessibilityRole="button">
+                    <Text style={styles.link}>{busy === 'reset' ? 'Mengirim tautan…' : 'Lupa kata sandi?'}</Text>
+                  </Pressable>
+                )}
+                trailing={
+                  <Pressable style={styles.eye} onPress={() => setShowPassword((v) => !v)} accessibilityRole="button" accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}>
+                    <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={22} color={Senja.ink} />
+                  </Pressable>
+                }
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete={registering ? 'new-password' : 'current-password'}
+                textContentType={registering ? 'newPassword' : 'password'}
+                returnKeyType="go"
+                onSubmitEditing={submit}
+              /></Rise>
 
               {message && (
-                <View style={[styles.message, message.type === 'error' ? styles.messageError : styles.messageInfo]}>
-                  <Text style={styles.messageText}>{message.text}</Text>
+                <View style={{ marginTop: 8 }}>
+                  <Notice text={message.text} ok={message.ok} />
+                  {message.toLogin && <Btn title="Masuk pakai email ini" small bg={Senja.cream} onPress={() => { switchTo(false); focus('password'); }} />}
                 </View>
               )}
 
-              <Pressable
-                style={({ pressed }) => [
-                  styles.submitButton,
-                  { opacity: loading ? 0.7 : pressed ? 0.85 : 1 },
-                ]}
-                onPress={handleAuth}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#1E1024" />
-                ) : (
-                  <Text style={styles.submitText}>{isRegistering ? 'Daftar' : 'Masuk'}</Text>
-                )}
-              </Pressable>
+              <Rise index={3}><Brutal bg={Fixed.orange} style={styles.submit} innerStyle={styles.submitInner} label={registering ? 'Daftar' : 'Masuk'} disabled={!!busy && busy !== 'done'} onPress={submit}>
+                {busy === 'submit' && <ActivityIndicator color={Fixed.ink} />}
+                {busy === 'done' && <PopIn on><Ionicons name="checkmark-circle" size={24} color={Fixed.ink} /></PopIn>}
+                <SwapText style={styles.submitText} text={busy === 'done' ? 'Selamat datang!' : busy === 'submit' ? (registering ? 'Membuat akun…' : 'Memeriksa…') : registering ? 'Daftar' : 'Masuk'} />
+              </Brutal></Rise>
 
-              <Pressable onPress={switchMode} disabled={loading} hitSlop={8}>
-                <Text style={styles.switchText}>
-                  {isRegistering ? 'Sudah punya akun? ' : 'Belum punya akun? '}
-                  <Text style={styles.switchLink}>{isRegistering ? 'Masuk' : 'Daftar'}</Text>
-                </Text>
-              </Pressable>
-            </View>
+              <Rise key={registering ? 'daftar' : 'masuk'} index={registering ? 0 : 4}>{registering ? (
+                <Text style={styles.terms}>Dengan mendaftar, kamu menyetujui Syarat & Ketentuan serta Kebijakan Privasi Siko Kopi.</Text>
+              ) : (
+                <Pressable style={styles.guest} accessibilityRole="button" onPress={() => { continueAsGuest(); router.replace('/'); }}>
+                  <Text style={styles.link}>Lihat menu dulu tanpa daftar</Text>
+                </Pressable>
+              )}</Rise>
+            </SafeAreaView>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -268,63 +237,22 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  roleRow: { flexDirection: 'row', gap: 8 },
-  roleChip: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#9A8CA0',
-    alignItems: 'center',
-  },
-  roleChipActive: { backgroundColor: '#F4B860', borderColor: '#F4B860' },
-  roleText: { color: '#1E1024', fontWeight: '600', textTransform: 'capitalize' },
-  container: { flex: 1, backgroundColor: 'transparent' },
-  content: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-
-  logoImage: { width: 120, height: 120, alignSelf: 'center', resizeMode: 'contain', marginBottom: 4 },
-  logo: { fontSize: 40, fontWeight: '900', color: '#1E1024', textAlign: 'center' },
-  subtitle: {
-    fontSize: 14,
-    color: '#5A4A60',
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 24,
-  },
-
-  card: { width: '100%', maxWidth: 480, alignSelf: 'center', borderWidth: 3, borderColor: '#1E1024', shadowColor: '#1E1024', shadowOpacity: 1, shadowRadius: 0, shadowOffset: { width: 4, height: 4 },
-    backgroundColor: '#FFD23F',
-    borderRadius: 10,
-    padding: 20,
-  },
-  title: { fontSize: 22, fontWeight: '900', color: '#1E1024', marginBottom: 16 },
-
-  field: { marginBottom: 14 },
-  label: { fontSize: 13, fontWeight: '700', color: '#1E1024', marginBottom: 6 },
-  input: { borderWidth: 3, borderColor: '#1E1024', shadowColor: '#1E1024', shadowOpacity: 1, shadowRadius: 0, shadowOffset: { width: 4, height: 4 },
-    height: 48,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    color: '#1E1024',
-    backgroundColor: '#FFF1DC',
-  },
-
-  message: { borderWidth: 3, borderColor: '#1E1024', shadowColor: '#1E1024', shadowOpacity: 1, shadowRadius: 0, shadowOffset: { width: 4, height: 4 }, padding: 12, borderRadius: 12, marginBottom: 14 },
-  messageError: { backgroundColor: '#FF6B9A' },
-  messageInfo: { backgroundColor: '#B69CFF' },
-  messageText: { fontSize: 13, color: '#1E1024' },
-
-  submitButton: { borderWidth: 3, borderColor: '#1E1024', shadowColor: '#1E1024', shadowOpacity: 1, shadowRadius: 0, shadowOffset: { width: 4, height: 4 },
-    height: 48,
-    borderRadius: 10,
-    backgroundColor: '#FF7A3D',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submitText: { color: '#1E1024', fontWeight: '900', fontSize: 15 },
-
-  switchText: { textAlign: 'center', marginTop: 16, fontSize: 13, color: '#5A4A60' },
-  switchLink: { color: '#1E1024', fontWeight: '900', textDecorationLine: 'underline' },
+const makeStyles = (Senja: Palette) => StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 12 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  greeting: { flexGrow: 1, justifyContent: 'space-between', gap: 4, paddingHorizontal: 20, paddingTop: 20 },
+  title: { fontSize: 38, lineHeight: 42, fontWeight: '900', letterSpacing: -1, color: Senja.title },
+  titleShort: { fontSize: 28, lineHeight: 32 },
+  cupRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  cup: { transformOrigin: 'bottom' },
+  words: { flex: 1, paddingBottom: 20 },
+  subtitle: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: Senja.inkSoft },
+  counter: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 20, borderTopWidth: 3, borderColor: Senja.ink, backgroundColor: Senja.cream },
+  link: { fontSize: 14, lineHeight: 20, fontWeight: '800', color: Senja.ink, textDecorationLine: 'underline' },
+  eye: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  submit: { marginTop: 20 },
+  submitInner: { flexDirection: 'row', gap: 10, height: 56, alignItems: 'center', justifyContent: 'center' },
+  submitText: { fontSize: 18, fontWeight: '900', color: Fixed.ink },
+  guest: { alignSelf: 'center', minHeight: 48, marginTop: 8, justifyContent: 'center' },
+  terms: { marginTop: 16, fontSize: 13, lineHeight: 18, fontWeight: '600', color: Senja.inkSoft, textAlign: 'center' },
 });

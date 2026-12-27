@@ -1,41 +1,46 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
 
-import { Senja } from '@/constants/senja';
+import { Text } from '@/components/text';
+import { Fixed } from '@/constants/senja';
+import { usePalette } from '@/context/theme';
 import { formatRupiah } from '@/data/products';
 
 export interface ReceiptItem {
   name: string;
   price: number;
   qty: number;
+  detail?: string;
 }
 
 interface ReceiptPrinterProps {
   items: ReceiptItem[];
-  order: string; // nomor pesanan
+  order: string;
   title?: string;
   footer?: string;
   width?: number;
+  discount?: number;
+  tip?: number;
   onTear?: () => void;
 }
 
 const MONO = Platform.select({ ios: 'Courier', android: 'monospace', default: 'monospace' });
 
-// Pola batang barcode dibuat dari nomor pesanan, jadi tiap struk beda
 const barcodeFrom = (order: string) =>
   Array.from({ length: 34 }, (_, i) => ((order.charCodeAt(i % order.length) * (i + 3)) % 4) + 1);
 
-// Printer struk thermal versi React Native, terinspirasi Receipt Printer dari React Bits.
-// Urutan: printer naik, lampu kedip, kertas keluar pelan-pelan,
-// lalu struk bisa ditarik ke bawah untuk disobek.
 export default function ReceiptPrinter({
   items,
   order,
   title = 'SIKO KOPI',
   footer = 'Makasih udah ngopi di sini!',
   width = 280,
+  discount = 0,
+  tip = 0,
   onTear,
 }: ReceiptPrinterProps) {
+  // Struknya selalu kertas putih; hanya tepi printer dan tulisan di luarnya yang ikut tema.
+  const palette = usePalette();
   const rise = useRef(new Animated.Value(0)).current;
   const light = useRef(new Animated.Value(0.3)).current;
   const feed = useRef(new Animated.Value(0)).current;
@@ -47,7 +52,6 @@ export default function ReceiptPrinter({
   let subtotal = 0;
   for (const item of items) subtotal += item.price * item.qty;
 
-  // Jalankan animasi cetak setelah tinggi kertas diketahui
   useEffect(() => {
     if (paperHeight === 0) return;
     const blink = Animated.sequence([
@@ -73,7 +77,6 @@ export default function ReceiptPrinter({
     return () => anim.stop();
   }, [paperHeight, items.length, rise, light, feed]);
 
-  // Tarik struk ke bawah. Lewat 90px dianggap sobek, kurang dari itu balik lagi.
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 4,
@@ -102,11 +105,11 @@ export default function ReceiptPrinter({
 
   return (
     <View style={{ width, alignItems: 'center' }}>
-      {/* Badan printer */}
       <Animated.View
         style={[
           styles.printer,
           {
+            borderColor: palette.ink,
             opacity: rise,
             transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
           },
@@ -118,7 +121,6 @@ export default function ReceiptPrinter({
         <View style={styles.slot} />
       </Animated.View>
 
-      {/* Kertas struk */}
       {!torn && (
         <Animated.View
           {...(printed ? pan.panHandlers : {})}
@@ -138,9 +140,10 @@ export default function ReceiptPrinter({
             {line(`No. ${order}`, '')}
             <Text style={styles.text}>{date}</Text>
             <Text style={styles.dash}>--------------------------------</Text>
-            {items.map((item) => (
-              <View key={item.name} style={{ marginBottom: 4 }}>
+            {items.map((item, i) => (
+              <View key={i} style={{ marginBottom: 4 }}>
                 <Text style={styles.text} numberOfLines={1}>{item.name}</Text>
+                {!!item.detail && <Text style={styles.text}>  {item.detail}</Text>}
                 {line(`  ${item.qty} x ${formatRupiah(item.price)}`, formatRupiah(item.qty * item.price))}
               </View>
             ))}
@@ -148,28 +151,29 @@ export default function ReceiptPrinter({
             {line('Subtotal', formatRupiah(subtotal))}
             {line('Ongkir', 'Gratis')}
             {line('Pajak', 'Termasuk')}
-            {line('TOTAL', formatRupiah(subtotal), true)}
+            {discount > 0 && line('Potongan', `-${formatRupiah(discount)}`)}
+            {tip > 0 && line('Tip barista', formatRupiah(tip))}
+            {line('TOTAL', formatRupiah(subtotal - discount + tip), true)}
             <Text style={styles.dash}>--------------------------------</Text>
 
             <View style={styles.barcode}>
               {barcodeFrom(order).map((w, i) => (
-                <View key={i} style={{ width: w, height: 40, marginRight: 2, backgroundColor: i % 2 ? Senja.ink : 'transparent' }} />
+                <View key={i} style={{ width: w, height: 40, marginRight: 2, backgroundColor: i % 2 ? Fixed.ink : 'transparent' }} />
               ))}
             </View>
             <Text style={[styles.text, styles.center, { fontSize: 11 }]}>{order}</Text>
             <Text style={[styles.text, styles.center, { marginTop: 8 }]}>{footer}</Text>
 
-            {/* Tepi bawah bergerigi */}
             <View style={styles.zigzag}>
               {Array.from({ length: 22 }, (_, i) => (
-                <View key={i} style={styles.tooth} />
+                <View key={i} style={[styles.tooth, { backgroundColor: palette.bg }]} />
               ))}
             </View>
           </View>
         </Animated.View>
       )}
 
-      {printed && !torn && <Text style={styles.hint}>Tarik struk ke bawah buat nyobek</Text>}
+      {printed && !torn && <Text style={[styles.hint, { color: palette.ink }]}>Tarik struk ke bawah buat nyobek</Text>}
     </View>
   );
 }
@@ -179,7 +183,6 @@ const styles = StyleSheet.create({
     width: '100%',
     zIndex: 2,
     borderWidth: 3,
-    borderColor: Senja.ink,
     borderRadius: 16,
     backgroundColor: '#3A3340',
     paddingHorizontal: 14,
@@ -187,9 +190,9 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   printerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  brand: { color: Senja.cream, fontSize: 11, fontWeight: '900', letterSpacing: 2 },
-  light: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: Senja.ink, backgroundColor: '#7CFF6B' },
-  slot: { height: 10, borderRadius: 5, backgroundColor: Senja.ink },
+  brand: { color: Fixed.cream, fontSize: 11, fontWeight: '900', letterSpacing: 2 },
+  light: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: Fixed.ink, backgroundColor: '#7CFF6B' },
+  slot: { height: 10, borderRadius: 5, backgroundColor: Fixed.ink },
 
   paperClip: { marginTop: -8, overflow: 'hidden' },
   paper: {
@@ -203,17 +206,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFBF1',
     borderLeftWidth: 3,
     borderRightWidth: 3,
-    borderColor: Senja.ink,
+    borderColor: Fixed.ink,
   },
-  text: { fontFamily: MONO, fontSize: 12, color: Senja.ink },
+  text: { fontFamily: MONO, fontSize: 12, color: Fixed.ink },
   bold: { fontWeight: '900' },
   center: { textAlign: 'center' },
-  dash: { fontFamily: MONO, fontSize: 12, color: Senja.inkSoft, marginVertical: 4 },
+  dash: { fontFamily: MONO, fontSize: 12, color: Fixed.inkSoft, marginVertical: 4 },
   row: { flexDirection: 'row', gap: 8 },
   barcode: { flexDirection: 'row', justifyContent: 'center', marginTop: 8, overflow: 'hidden' },
 
   zigzag: { position: 'absolute', left: -3, right: -3, bottom: -6, flexDirection: 'row', justifyContent: 'space-between' },
-  tooth: { width: 12, height: 12, transform: [{ rotate: '45deg' }], backgroundColor: Senja.bg },
+  tooth: { width: 12, height: 12, transform: [{ rotate: '45deg' }] },
 
-  hint: { marginTop: 12, fontSize: 13, fontWeight: '800', color: Senja.ink },
+  hint: { marginTop: 12, fontSize: 13, fontWeight: '800' },
 });

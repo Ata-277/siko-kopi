@@ -1,230 +1,152 @@
-import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { router, useIsFocused } from 'expo-router';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Reveal } from '@/components/auth-form';
+import { Text } from '@/components/text';
 import Brutal from '@/components/brutal';
-import ProductImage from '@/components/product-image';
-import SunsetScene from '@/components/sunset-scene';
+import { ActiveOrderCard, Announcements, CheckInNudge } from '@/components/home-status';
+import ProductList from '@/components/product-list';
+import ProductRail from '@/components/product-rail';
+import PromoKiosk from '@/components/promo-kiosk';
+import SearchField from '@/components/search-field';
 import SunsetBackground from '@/components/sunset-background';
-import { colorAt, Img, Senja } from '@/constants/senja';
-import { useCart } from '@/context/cart-context';
+import SunsetScene from '@/components/sunset-scene';
+import { Btn } from '@/components/ui';
+import UsualOrder, { useUsual } from '@/components/usual-order';
+import VisitSigns from '@/components/visit-signs';
+import { colorAt, Fixed, isDarkSky, Palette, SKY } from '@/constants/senja';
+import { usePalette, useStyles, useThemeMode } from '@/context/theme';
+import { useAuth } from '@/context/auth-context';
+import { useT } from '@/context/language';
 import { useProducts } from '@/context/products-context';
-import { formatRupiah, Product } from '@/data/products';
-import { useBreakpoint } from '@/hooks/use-breakpoint';
-
-const CATEGORIES = ['Semua', 'Kopi', 'Non-kopi', 'Dingin', 'Panas'];
-
-const isNonCoffee = (p: Product) => /matcha|chocolate|cokelat|teh|tea/i.test(p.name);
-const isIced = (p: Product) => /es |iced|dingin|cold/i.test(p.name);
-
-// Sapaan sesuai jam
-const getGreeting = (): [string, string] => {
-  const hour = new Date().getHours();
-  if (hour < 11) return ['Selamat pagi', 'Ngopi dulu biar melek'];
-  if (hour < 15) return ['Selamat siang', 'Siang-siang enaknya yang dingin'];
-  if (hour < 18) return ['Selamat sore', 'Ngopi sambil nunggu senja'];
-  return ['Selamat malam', 'Secangkir lagi sebelum tidur?'];
-};
+import { Category, CATEGORY_LABEL, Product } from '@/data/products';
+import { useDayPhase } from '@/hooks/use-day-phase';
+import { useQuickAdd } from '@/hooks/use-quick-add';
+import { PHASE_TAGLINE } from '@/lib/day-phase';
+import { upcomingPromos } from '@/lib/promo';
 
 export default function HomeScreen() {
-  const { products, loading } = useProducts();
-  const { addToCart } = useCart();
-  const [greeting, setGreeting] = useState<[string, string]>(['Halo', '']);
-  const [search, setSearch] = useState<string>('');
-  const [category, setCategory] = useState<string>('Semua');
-  const { bp, columnWidth } = useBreakpoint();
-  // Grid "Semua menu": 2 kolom mobile, 3 tablet, 4 desktop
-  // dikurangi Senja.shadow karena Brutal menambah margin kanan selebar bayangan
-  const gridWidth = columnWidth(bp === 'desktop' ? 4 : bp === 'tablet' ? 3 : 2, 16, 14) - Senja.shadow;
+  const Senja = usePalette();
+  const styles = useStyles(makeStyles);
+  const mode = useThemeMode();
+  const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const { products, allProducts, popularIds, loading, promosRead, reload } = useProducts();
+  const { profile } = useAuth();
+  const { add, toast } = useQuickAdd();
+  const usual = useUsual();
+  const [search, setSearch] = useState('');
+  const phase = useDayPhase();
+  const now = phase ?? 'sore';
+  const t = useT();
+  const userName = profile?.nickname?.trim() || profile?.full_name?.trim().split(/\s+/)[0] || '';
 
-  useEffect(() => {
-    setGreeting(getGreeting());
-  }, []);
+  const greeting = t(`${phase ? `Selamat ${phase}` : 'Halo'}${userName ? `, ${userName}` : ''}!`);
+  // Nama panjang mengecilkan huruf, supaya sapaan tetap satu baris di HP kecil.
+  const greetingSize = Math.min(30, Math.floor(560 / greeting.length));
 
-  const filtered = products.filter((p) => {
-    if (!p.name.toLowerCase().includes(search.toLowerCase())) return false;
-    if (category === 'Kopi') return !isNonCoffee(p);
-    if (category === 'Non-kopi') return isNonCoffee(p);
-    if (category === 'Dingin') return isIced(p);
-    if (category === 'Panas') return !isIced(p);
-    return true;
-  });
+  const query = search.trim().toLowerCase();
+  const results = query ? products.filter((p) => `${p.name} ${p.description} ${p.tasting ?? ''}`.toLowerCase().includes(query)) : [];
+  const categories = (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => products.some((p) => p.category === c));
+  const openMenu = (cat: Category | 'semua') => router.navigate({ pathname: '/menu', params: { cat } });
 
-  const openDetail = (p: Product) =>
-    router.push({ pathname: '/product/[id]', params: { id: String(p.id) } });
+  // Pintu kios promo digulung naik saat kiosnya terlihat, bukan saat masih di bawah layar.
+  const [kioskSeen, setKioskSeen] = useState(false);
+  const place = useRef({ kiosk: Infinity, screen: 0, scroll: 0 });
+  const look = (change: Partial<typeof place.current>) => {
+    const p = Object.assign(place.current, change);
+    if (p.scroll + p.screen > p.kiosk + 200) setKioskSeen(true);
+  };
+
+  // Tiap menu tampil sekali saja: yang sudah ada di atas tidak diulang di bawah.
+  const promos = products.filter((p) => p.originalPrice);
+  const upcoming = upcomingPromos(allProducts, 3).map((day) => day.filter((p) => !p.hidden));
+  const shown = new Set([...usual.map((u) => u.product.id), ...promos.map((p) => p.id)]);
+  const fresh = (list: Product[]) => list.filter((p) => !shown.has(p.id));
+  const popular = fresh(popularIds.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => !!p));
+  popular.forEach((p) => shown.add(p.id));
 
   return (
     <SunsetBackground>
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }}>
-          {/* Kotak sapaan dengan pemandangan senja */}
-          <Brutal bg={Senja.purple} style={styles.hero}>
-            <SunsetScene height={150}>
-              <Text style={styles.greeting}>{greeting[0]}</Text>
-              <Text style={styles.subGreeting}>{greeting[1]}</Text>
-            </SunsetScene>
-            <View style={styles.searchWrap}>
-              <Brutal bg={Senja.cream} radius={10} offset={3} innerStyle={styles.search}>
-                <Image source={Img.search} style={styles.searchIcon} />
-                <TextInput
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="Cari apa aja..."
-                  placeholderTextColor={Senja.inkSoft}
-                  style={styles.searchInput}
-                />
-                <Image source={Img.qrcode} style={styles.searchIcon} />
-              </Brutal>
-            </View>
-          </Brutal>
+      {focused && <StatusBar style={isDarkSky(mode, now) ? 'light' : 'dark'} />}
+      <View style={{ height: insets.top, backgroundColor: SKY[mode][now] }} />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 32 }}
+        onLayout={(e) => look({ screen: e.nativeEvent.layout.height })}
+        onScroll={kioskSeen ? undefined : (e) => look({ scroll: e.nativeEvent.contentOffset.y })}
+        scrollEventThrottle={64}>
+        {/* Saat mencari, langitnya menutup supaya hasilnya tidak tertutup keyboard. */}
+        <Reveal open={!query}>
+          <SunsetScene phase={now} greeting={greeting} greetingSize={greetingSize} tagline={phase ? PHASE_TAGLINE[phase] : ''} />
+        </Reveal>
+        <View style={[styles.counter, !query && { paddingBottom: 0 }]}>
+          <SearchField value={search} onChange={setSearch} placeholder="Mau minum apa?" />
+          <Reveal open={!query}><View style={{ paddingTop: 3 }}><VisitSigns /></View></Reveal>
+        </View>
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            {CATEGORIES.map((c) => (
-              <Brutal
-                key={c}
-                bg={category === c ? Senja.orange : Senja.cream}
-                radius={999}
-                offset={3}
-                style={{ marginRight: 10 }}
-                innerStyle={styles.chip}
-                onPress={() => setCategory(c)}>
-                <Text style={styles.chipText}>{c}</Text>
-              </Brutal>
-            ))}
-          </ScrollView>
-
-          <View style={styles.rowTitle}>
-            <Text style={styles.title}>Populer</Text>
-            <Pressable onPress={() => router.navigate('/menu')}>
-              <Text style={styles.seeAll}>Lihat semua</Text>
-            </Pressable>
+        {query ? (
+          <View style={styles.results}>
+            <Text style={styles.resultTitle}>{results.length ? `${results.length} menu ketemu` : `"${search.trim()}" nggak ketemu`}</Text>
+            {results.length > 0 ? (
+              <Brutal bg={Senja.cream} innerStyle={{ paddingHorizontal: 14 }}><ProductList products={results} onAdd={add} /></Brutal>
+            ) : (
+              <>
+                <Text style={styles.hint}>Coba kata lain, atau pilih langsung dari menu.</Text>
+                <Btn title="Lihat semua menu" onPress={() => openMenu('semua')} style={{ marginTop: 16 }} />
+              </>
+            )}
           </View>
+        ) : (
+          <>
+            <ActiveOrderCard />
+            <Announcements />
+            {loading && products.length === 0 ? (
+              <ActivityIndicator size="large" color={Senja.ink} style={{ height: 190 }} />
+            ) : (
+              <>
+                <UsualOrder lines={usual} onAdd={add} />
+                <View onLayout={(e) => look({ kiosk: e.nativeEvent.layout.y })}>
+                  <PromoKiosk products={promos} upcoming={upcoming} phase={now} seen={kioskSeen} failed={!promosRead} busy={loading} onRetry={reload} onAdd={add} />
+                </View>
+                <CheckInNudge />
+                <ProductRail title="Lagi laris" products={popular} ranked={popular.length === popularIds.length} onAdd={add} />
+                <ProductRail title="Menu baru" products={fresh(products.filter((p) => p.isNew))} onAdd={add} />
 
-          {loading ? (
-            <ActivityIndicator size="large" color={Senja.ink} style={{ height: 190 }} />
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
-              {filtered.map((p, i) => (
-                <Brutal
-                  key={p.id}
-                  bg={colorAt(i)}
-                  style={styles.popular}
-                  innerStyle={{ padding: 10 }}
-                  onPress={() => openDetail(p)}>
-                  <ProductImage product={p} style={styles.popularImage} />
-                  <Text style={styles.popularTitle} numberOfLines={1}>{p.name}</Text>
-                  <Text style={styles.popularExtra} numberOfLines={1}>{p.description}</Text>
-                  <Text style={styles.popularPrice}>{formatRupiah(p.price)}</Text>
-                </Brutal>
-              ))}
-              {filtered.length === 0 && <Text style={styles.empty}>Nggak ketemu</Text>}
-            </ScrollView>
-          )}
-
-          <View style={styles.rowTitle}>
-            <Text style={styles.title}>Promo hari ini</Text>
-            <Pressable onPress={() => router.navigate('/menu')}>
-              <Text style={styles.seeAll}>Lihat semua</Text>
-            </Pressable>
-          </View>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
-            {products.map((p, i) => (
-              <Brutal
-                key={p.id}
-                bg={colorAt(i + 2)}
-                style={styles.offer}
-                innerStyle={{ padding: 8 }}
-                onPress={() => openDetail(p)}>
-                <ProductImage product={p} style={styles.offerImage} />
-                <View style={styles.offerRow}>
-                  <Text style={styles.offerTitle} numberOfLines={1}>{p.name}</Text>
-                  <View style={styles.priceTag}>
-                    <Text style={styles.priceTagText}>{formatRupiah(p.price)}</Text>
+                <View style={styles.end}>
+                  <Text style={styles.endTitle} accessibilityRole="header">Belum nemu yang pas?</Text>
+                  <View style={styles.cats}>
+                    {categories.map((c, i) => (
+                      <Brutal key={c} bg={mode === 'dark' ? colorAt(i, Fixed) : Senja.cream} radius={999} offset={3} innerStyle={styles.cat} label={CATEGORY_LABEL[c]} onPress={() => openMenu(c)}>
+                        <Text style={styles.catText}>{CATEGORY_LABEL[c]}</Text>
+                      </Brutal>
+                    ))}
                   </View>
+                  <Btn title="Lihat semua menu" onPress={() => openMenu('semua')} style={{ marginTop: 14 }} />
                 </View>
-              </Brutal>
-            ))}
-          </ScrollView>
-
-          {/* Semua menu dalam 2 kolom */}
-          <View style={styles.rowTitle}>
-            <Text style={styles.title}>Semua menu</Text>
-          </View>
-          <View style={styles.grid}>
-            {filtered.map((p, i) => (
-              <Brutal
-                key={p.id}
-                bg={colorAt(i + 1)}
-                style={[styles.gridItem, { width: gridWidth }]}
-                innerStyle={{ padding: 8 }}
-                onPress={() => openDetail(p)}>
-                <ProductImage product={p} style={styles.gridImage} />
-                <Text style={styles.popularTitle} numberOfLines={1}>{p.name}</Text>
-                <View style={styles.gridBottom}>
-                  <Text style={styles.gridPrice}>{formatRupiah(p.price)}</Text>
-                  <Brutal bg={Senja.orange} radius={8} offset={2} innerStyle={styles.gridPlus} onPress={() => addToCart(p)}>
-                    <Text style={styles.gridPlusText}>+</Text>
-                  </Brutal>
-                </View>
-              </Brutal>
-            ))}
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
+      {toast}
     </SunsetBackground>
   );
 }
 
-const imgBorder = { borderWidth: 2, borderColor: Senja.ink, borderRadius: 8 };
-
-const styles = StyleSheet.create({
-  hero: { marginHorizontal: 16, marginTop: 16 },
-  searchWrap: { padding: 12, borderTopWidth: 3, borderColor: Senja.ink },
-  greeting: { fontSize: 26, fontWeight: '900', color: Senja.yellow },
-  subGreeting: { marginTop: 4, fontSize: 15, fontWeight: '600', color: Senja.cream },
-
-  search: { flexDirection: 'row', alignItems: 'center', height: 46, paddingHorizontal: 10 },
-  searchIcon: { width: 20, height: 20, tintColor: Senja.ink },
-  searchInput: { flex: 1, minWidth: 0, marginHorizontal: 8, fontSize: 15, fontWeight: '600', color: Senja.ink },
-
-  chips: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 4 },
-  chip: { paddingHorizontal: 16, paddingVertical: 8 },
-  chipText: { fontSize: 14, fontWeight: '800', color: Senja.ink },
-
-  rowTitle: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 20, marginBottom: 8 },
-  title: { flex: 1, fontSize: 22, fontWeight: '900', color: Senja.ink },
-  seeAll: { fontSize: 14, fontWeight: '800', color: Senja.ink, textDecorationLine: 'underline' },
-
-  hList: { paddingHorizontal: 16, paddingBottom: 4 },
-  empty: { fontSize: 16, fontWeight: '700', color: Senja.ink },
-
-  popular: { width: 160, marginRight: 14 },
-  popularImage: { width: '100%', height: 90, ...imgBorder },
-  popularTitle: { marginTop: 8, fontSize: 16, fontWeight: '900', color: Senja.ink },
-  popularExtra: { fontSize: 13, color: Senja.inkSoft },
-  popularPrice: { marginTop: 4, fontSize: 16, fontWeight: '900', color: Senja.ink },
-
-  offer: { width: 220, marginRight: 14 },
-  offerImage: { width: '100%', height: 110, ...imgBorder },
-  offerRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 6 },
-  offerTitle: { flex: 1, fontSize: 15, fontWeight: '900', color: Senja.ink },
-  priceTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: Senja.ink,
-    backgroundColor: Senja.cream,
-  },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, paddingHorizontal: 16 },
-  gridItem: { marginBottom: 16 },
-  gridImage: { width: '100%', height: 110, borderWidth: 2, borderColor: Senja.ink, borderRadius: 8 },
-  gridBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
-  gridPrice: { fontSize: 14, fontWeight: '900', color: Senja.ink },
-  gridPlus: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
-  gridPlusText: { fontSize: 18, fontWeight: '900', color: Senja.ink },
-
-  priceTagText: { fontSize: 13, fontWeight: '900', color: Senja.ink },
+const makeStyles = (Senja: Palette) => StyleSheet.create({
+  counter: { paddingLeft: 16, paddingRight: 19, paddingVertical: 14, borderTopWidth: 3, borderBottomWidth: 3, borderColor: Senja.ink, backgroundColor: Senja.cream },
+  results: { padding: 16 },
+  resultTitle: { marginBottom: 12, fontSize: 20, fontWeight: '900', color: Senja.title },
+  hint: { marginTop: -6, fontSize: 15, lineHeight: 21, fontWeight: '600', color: Senja.ink },
+  end: { marginTop: 32, paddingLeft: 16, paddingRight: 20 },
+  endTitle: { marginBottom: 12, fontSize: 22, lineHeight: 28, fontWeight: '900', letterSpacing: -0.3, color: Senja.title },
+  cats: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  cat: { height: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  // Tombolnya krem atau cerah di kedua mode, jadi tulisannya selalu gelap.
+  catText: { fontSize: 14, fontWeight: '800', color: Fixed.ink },
 });

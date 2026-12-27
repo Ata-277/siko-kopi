@@ -1,4 +1,3 @@
-// Bentuk data mentah dari API SampleAPIs
 export interface ApiCoffee {
   id: number;
   title: string;

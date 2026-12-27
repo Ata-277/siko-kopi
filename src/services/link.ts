@@ -2,24 +2,20 @@ import { dummy, koneksi } from '@/types/dummy';
 
 const BASE_URL = 'https://jsonplaceholder.typicode.com/users';
 
-// Bentuk data dari API
 interface ApiUser {
   name: string;
   website: string;
   email: string;
 }
 
-// Ubah data API menjadi bentuk dummy milik aplikasi
 const toDummy = (user: ApiUser): dummy => ({
   nama: user.name,
   web: user.website,
   email: user.email,
 });
 
-// Pembungkus fetch dalam Promise: resolve kalau sukses, reject kalau gagal
 export function fetchUsers(): Promise<dummy[]> {
   return new Promise((resolve, reject) => {
-    // Kalau server terlalu lama, anggap gagal
     const timer = setTimeout(() => reject(new Error('Server terlalu lama merespons')), 8000);
 
     fetch(BASE_URL)
@@ -35,7 +31,6 @@ export function fetchUsers(): Promise<dummy[]> {
   });
 }
 
-// Cek koneksi ke server: 'konek' kalau berhasil, 'tidak' kalau gagal
 export async function cekKoneksi(): Promise<koneksi> {
   try {
     await fetchUsers();

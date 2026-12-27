@@ -42,3 +42,13 @@ example
 # generated native folders
 /ios
 /android
+_to_delete/
+
+# Kredensial Firebase/FCM: jangan pernah dibagikan atau di-commit
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+
+# Hasil bake sementara untuk versi HP; bisa dibuat ulang
+blender/hp/
+blender/*.blend1

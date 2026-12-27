@@ -7,8 +7,8 @@ import { formatRupiah, Product } from '@/data/products';
 interface ProductCardProps {
   product: Product;
   featured?: boolean;
-  onAdd: (product: Product) => void; // callback tombol tambah
-  onPress?: () => void; // callback saat kartu ditekan (buka detail)
+  onAdd: (product: Product) => void;
+  onPress?: () => void;
 }
 
 export default function ProductCard({ product, featured = false, onAdd, onPress }: ProductCardProps) {
