@@ -61,6 +61,7 @@ begin
   insert into public.promo_codes (code, description, kind, value, min_total, max_uses) values ('UJI5', 'uji', 'amount', 5000, 30000, 1);
   -- promo harian bisa mengenai menu uji: samakan harga supaya hitungan di bawah pasti
   perform pg_temp.root();
+  update public.products set stamp_reward = (id = p1);
   create or replace function public.todays_promos() returns table (product_id bigint, promo_price integer) language sql stable security definer set search_path = '' as 'select 0::bigint, 0 where false';
 
   -- tamu
@@ -126,6 +127,12 @@ begin
 
   -- pakai voucher gratis
   select * into v from public.vouchers where kind = 'free_drink';
+  perform pg_temp.ok(v.product_ids = array[p1], 'voucher stempel menyimpan menu pilihan');
+  perform pg_temp.err(format('select pg_temp.pesan(%L, %L)', format('[{"product_id":%s,"quantity":1}]', (select id from public.products where id <> p1 and category = 'kopi' and is_available and stock_left is null limit 1)), jsonb_build_object('voucher_id', v.id)), 'voucher_min_total', 'menu di luar pilihan tidak gratis');
+  perform pg_temp.ok((select used_at is null from public.vouchers where id = v.id), 'voucher tidak hangus saat ditolak server');
+  o := pg_temp.pesan(format('[{"product_id":%s,"quantity":1,"options":["ukuran:large"]}]', p1)::jsonb, jsonb_build_object('voucher_id', v.id));
+  perform pg_temp.ok(o.discount = 21000 and o.total = 4000, 'ukuran besar tetap dibayar');
+  perform public.customer_cancel_order(o.id);
   t := format('[{"product_id":%s,"quantity":1},{"product_id":%s,"quantity":1}]', p1, p2);
   o := pg_temp.pesan(t::jsonb, jsonb_build_object('voucher_id', v.id));
   perform pg_temp.ok(o.total = 15000 and o.discount = 21000, 'gratis 1 minuman, bukan makanan');
@@ -148,7 +155,7 @@ begin
     perform pg_temp.login(adm); perform pg_temp.selesai(o); perform pg_temp.login(a);
   end loop;
   perform pg_temp.ok((select count(*) from public.vouchers where title = 'Bonus naik Silver') = 1, '21 gelas: bonus Silver');
-  perform pg_temp.ok((select count(*) from public.vouchers where title = 'Gratis 1 minuman') = 3, '21 gelas: 2 stempel penuh (+1 kado)');
+  perform pg_temp.ok((select count(*) from public.vouchers where title = 'Gratis 1 minuman pilihan') = 3, '21 gelas: 2 stempel penuh (+1 kado)');
   perform pg_temp.ok((select count(*) from public.vouchers where title = 'Misi 3x minggu ini') = 1, 'misi mingguan');
   perform pg_temp.err('update public.vouchers set value = 999999', 'permission denied', 'voucher tidak bisa diubah pelanggan');
   perform pg_temp.err('select public.issue_voucher(auth.uid(), ''x'', ''amount'', 99999, null, 0, 30, ''x'')', 'permission denied', 'voucher tidak bisa dibuat pelanggan');

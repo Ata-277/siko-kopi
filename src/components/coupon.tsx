@@ -16,7 +16,7 @@ import type { Voucher } from '@/lib/rewards';
 
 const worth = (v: Voucher) => (v.kind === 'free_drink' ? 'Gratis' : v.kind === 'percent' ? `${v.value}%` : `${String(v.value / 1000).replace('.', ',')}rb`);
 const minimum = (v: Voucher) => (v.min_total > 0 ? `Belanja minimal ${formatRupiah(v.min_total)}` : 'Tanpa minimal belanja');
-const cap = (v: Voucher) => (v.kind !== 'amount' && v.max_discount ? `Potongan paling banyak ${formatRupiah(v.max_discount)}` : null);
+const cap = (v: Voucher) => (v.product_ids ? 'Ukuran besar dan tambahan dibayar terpisah.' : v.kind !== 'amount' && v.max_discount ? `Potongan paling banyak ${formatRupiah(v.max_discount)}` : null);
 
 interface CouponProps {
   voucher: Voucher;

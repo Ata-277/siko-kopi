@@ -184,7 +184,7 @@ export function orderErrorMessage(error: unknown): string {
   if (raw.includes('invalid_schedule')) return 'Jam ambil sudah lewat atau terlalu jauh. Pilih jam lain.';
   if (raw.includes('delivery_paused')) return 'Antar lagi dijeda. Coba ambil sendiri atau makan di tempat.';
   if (raw.includes('out_of_stock')) return `${raw.split('out_of_stock: ')[1] ?? 'Ada menu yang'} baru saja habis. Hapus dari keranjang dulu.`;
-  if (raw.includes('voucher_min_total')) return 'Belanjamu belum cukup untuk potongan ini.';
+  if (raw.includes('voucher_min_total')) return 'Isi keranjangmu belum cocok dengan potongan ini.';
   if (/voucher_invalid|promo_/.test(raw)) return 'Voucher atau kode ini sudah tidak bisa dipakai. Pilih yang lain.';
   if (raw.includes('menu_offline')) return 'Menu belum tersambung ke kafe. Muat ulang aplikasinya, lalu coba lagi.';
   if (raw.includes('option_unavailable') || raw.includes('invalid_options')) return 'Ada pilihan racikan yang sedang habis. Hapus dari keranjang, lalu pilih yang lain.';

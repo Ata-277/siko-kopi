@@ -23,6 +23,7 @@ import { Motion } from '@/constants/motion';
 import { Fixed, Palette } from '@/constants/senja';
 import { useAuth } from '@/context/auth-context';
 import { useCart } from '@/context/cart-context';
+import { useProducts } from '@/context/products-context';
 import { useT } from '@/context/language';
 import { ThemeScope, usePalette, useStyles, useThemeMode } from '@/context/theme';
 import { formatRupiah } from '@/data/products';
@@ -181,6 +182,7 @@ function Wallet({ vouchers, loaded, failed, onChange, onReferral }: { vouchers: 
   const Senja = usePalette();
   const styles = useStyles(makeStyles);
   const { totalItems } = useCart();
+  const { products } = useProducts();
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -230,6 +232,16 @@ function Wallet({ vouchers, loaded, failed, onChange, onReferral }: { vouchers: 
       {shown.map((v, i) => (
         <Rise key={v.id} index={i}>
           <Coupon voucher={v} open={openId === v.id} onToggle={() => setOpenId((id) => (id === v.id ? null : v.id))}>
+            {!v.gift_code && !!v.product_ids && (
+              <>
+                <Text style={styles.pickTitle}>Pilih salah satu</Text>
+                <View style={styles.actions}>
+                  {products.filter((p) => v.product_ids?.includes(p.id)).map((p) => (
+                    <Btn key={p.id} title={p.name} small style={styles.grow} bg={Fixed.field} disabled={p.available === false} onPress={() => router.push(routes.product(p.id))} />
+                  ))}
+                </View>
+              </>
+            )}
             <View style={styles.actions}>
               {v.gift_code ? (
                 <>
@@ -238,7 +250,7 @@ function Wallet({ vouchers, loaded, failed, onChange, onReferral }: { vouchers: 
                 </>
               ) : (
                 <>
-                  <Btn title={totalItems > 0 ? 'Pakai di keranjang' : 'Pilih menu dulu'} small style={styles.grow} bg={Fixed.orange} onPress={() => router.push(totalItems > 0 ? routes.cartWith(v.id) : routes.menu)} />
+                  {(totalItems > 0 || !v.product_ids) && <Btn title={totalItems > 0 ? 'Pakai di keranjang' : 'Pilih menu dulu'} small style={styles.grow} bg={Fixed.orange} onPress={() => router.push(totalItems > 0 ? routes.cartWith(v.id) : routes.menu)} />}
                   <Btn title="Traktir teman" icon="gift-outline" small style={styles.grow} bg={Fixed.field} busy={busyId === v.id} onPress={() => gift(v)} />
                 </>
               )}
@@ -320,7 +332,7 @@ function CodeSlot({ onVoucher, onReferral }: { onVoucher: (v: Voucher) => Promis
 }
 
 const WAYS = [
-  ['10 gelas', 'Gratis 1 minuman'],
+  ['10 gelas', 'Gratis 1 minuman pilihan'],
   ['3 pesanan seminggu', formatRupiah(15000)],
   ['Ajak 1 teman', formatRupiah(10000)],
   ['Check-in 7 hari', formatRupiah(5000)],
@@ -356,6 +368,7 @@ const makeStyles = (Senja: Palette) => StyleSheet.create({
   sheet: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 32, backgroundColor: Senja.cream },
   text: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: Senja.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16, marginRight: 4 },
+  pickTitle: { marginTop: 8, fontSize: 14, fontWeight: '900', color: Fixed.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10, marginBottom: 2 },
   grow: { flexGrow: 1 },
   slot: { borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: Senja.title },

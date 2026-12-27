@@ -1,3 +1,4 @@
+import type { Category } from '@/data/products';
 import type { PromoCode } from '@/lib/cafe-api';
 import { supabase } from '@/lib/supabase';
 
@@ -11,7 +12,13 @@ export interface Voucher {
   expires_at: string;
   used_at: string | null;
   gift_code: string | null;
+  // Hanya gratis untuk menu ini. Kosong = minuman apa saja.
+  product_ids?: number[] | null;
 }
+
+// Minuman di keranjang. base = harga tanpa ukuran dan tambahan.
+export interface Drink { id: number; price: number; base: number }
+export const isDrink = (category?: Category) => category !== 'makanan' && category !== 'merch';
 
 export interface Loyalty { cups: number; referral_code: string; was_referred: boolean; week_orders: number }
 
@@ -58,23 +65,25 @@ export function shelfPosition(cups: number): number {
 
 // Pratinjau saja. Potongan sebenarnya dihitung server (fungsi discount_amount) dengan rumus yang sama.
 export function discountOf(
-  d: Pick<Voucher, 'kind' | 'value' | 'max_discount' | 'min_total'> | Pick<PromoCode, 'kind' | 'value' | 'max_discount' | 'min_total'>,
+  d: Pick<Voucher, 'kind' | 'value' | 'max_discount' | 'min_total' | 'product_ids'> | Pick<PromoCode, 'kind' | 'value' | 'max_discount' | 'min_total'>,
   subtotal: number,
-  maxDrinkPrice: number,
+  drinks: Drink[],
 ): number {
   if (subtotal < d.min_total) return 0;
   if (d.kind === 'amount') return Math.min(d.value, subtotal);
   if (d.kind === 'percent') return Math.min(Math.round((subtotal * d.value) / 100), d.max_discount ?? subtotal);
-  return Math.min(maxDrinkPrice, d.max_discount ?? maxDrinkPrice);
+  const picks = 'product_ids' in d ? d.product_ids : null;
+  const best = Math.max(0, ...drinks.map((i) => (!picks ? i.price : picks.includes(i.id) ? i.base : 0)));
+  return Math.min(best, d.max_discount ?? best);
 }
 
 export const isUsable = (v: Voucher, now = Date.now()) => !v.used_at && !v.gift_code && new Date(v.expires_at).getTime() > now;
 
 // Voucher dengan potongan terbesar; kalau sama, yang paling cepat kedaluwarsa.
-export function bestVoucher(vouchers: Voucher[], subtotal: number, maxDrinkPrice: number, now = Date.now()): Voucher | null {
+export function bestVoucher(vouchers: Voucher[], subtotal: number, drinks: Drink[], now = Date.now()): Voucher | null {
   const ranked = vouchers
     .filter((v) => isUsable(v, now))
-    .map((v) => ({ v, off: discountOf(v, subtotal, maxDrinkPrice) }))
+    .map((v) => ({ v, off: discountOf(v, subtotal, drinks) }))
     .filter((x) => x.off > 0)
     .sort((a, b) => b.off - a.off || a.v.expires_at.localeCompare(b.v.expires_at));
   return ranked[0]?.v ?? null;
@@ -84,7 +93,7 @@ export function bestVoucher(vouchers: Voucher[], subtotal: number, maxDrinkPrice
 export async function fetchVouchers(): Promise<Voucher[] | null> {
   const { data, error } = await supabase
     .from('vouchers')
-    .select('id, title, kind, value, max_discount, min_total, expires_at, used_at, gift_code')
+    .select('*')
     .order('expires_at');
   return error || !data ? null : (data as Voucher[]);
 }

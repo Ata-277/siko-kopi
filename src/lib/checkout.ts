@@ -8,7 +8,7 @@ import type { CafeStatus } from '@/lib/cafe-api';
 import { showMessage } from '@/lib/confirm';
 import { translate } from '@/lib/i18n';
 import type { OrderExtra } from '@/lib/orders-api';
-import { discountOf, TUMBLER_DISCOUNT } from '@/lib/rewards';
+import { discountOf, Drink, TUMBLER_DISCOUNT } from '@/lib/rewards';
 import { logEvent } from '@/lib/telemetry';
 
 // Dipakai Keranjang dan Patungan. Hanya pratinjau: angka akhirnya dihitung server (place_order).
@@ -21,8 +21,8 @@ export interface Bill {
   total: number;
 }
 
-export function billOf(subtotal: number, maxDrinkPrice: number, method: MethodState, deal: Deal | null): Bill {
-  const dealOff = !deal ? 0 : discountOf(deal.type === 'voucher' ? deal.voucher : deal.promo, subtotal, maxDrinkPrice);
+export function billOf(subtotal: number, drinks: Drink[], method: MethodState, deal: Deal | null): Bill {
+  const dealOff = !deal ? 0 : discountOf(deal.type === 'voucher' ? deal.voucher : deal.promo, subtotal, drinks);
   const tumblerOff = method.tumbler && method.fulfillment !== 'delivery' ? Math.min(TUMBLER_DISCOUNT, subtotal - dealOff) : 0;
   return {
     subtotal,
@@ -63,7 +63,7 @@ export function blockedReason({ isOnline, checkoutOpen, soldOut, hasBranch, stat
   if (status && !status.is_open && !method.pickupAt) return 'Kafe lagi tutup. Pilih Bawa pulang, lalu Jadwalkan jam ambilnya.';
   if (method.fulfillment === 'delivery' && status?.delivery_paused) return 'Antar lagi dijeda. Pilih cara ambil yang lain.';
   if (method.fulfillment === 'delivery' && method.address.trim().length < 10) return 'Isi alamat antar dulu (minimal 10 karakter).';
-  if (dealTooSmall) return 'Belanjamu belum cukup untuk potongan yang dipilih.';
+  if (dealTooSmall) return 'Isi keranjangmu belum cocok dengan potongan yang dipilih.';
   return null;
 }
 

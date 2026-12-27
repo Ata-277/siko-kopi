@@ -11,11 +11,11 @@ const promo = { type: 'promo' as const, promo: { code: 'UJI', description: '', k
 
 describe('tagihan (sama dengan place_order di server)', () => {
   it('tip ditambahkan setelah potongan', () => {
-    expect(billOf(20000, 20000, { ...method, tip: 5000, tumbler: true }, null).total).toBe(23000);
-    expect(billOf(57000, 21000, { ...method, tip: 2000 }, promo)).toMatchObject({ dealOff: 5000, dealLabel: 'Kode UJI', total: 54000 });
+    expect(billOf(20000, [], { ...method, tip: 5000, tumbler: true }, null).total).toBe(23000);
+    expect(billOf(57000, [], { ...method, tip: 2000 }, promo)).toMatchObject({ dealOff: 5000, dealLabel: 'Kode UJI', total: 54000 });
   });
   it('tumbler tidak berlaku untuk antar', () => {
-    expect(billOf(20000, 20000, { ...method, fulfillment: 'delivery', tumbler: true }, null).total).toBe(20000);
+    expect(billOf(20000, [], { ...method, fulfillment: 'delivery', tumbler: true }, null).total).toBe(20000);
   });
   it('hanya mengirim yang dipilih', () => {
     expect(orderExtra(method, null)).toEqual({});

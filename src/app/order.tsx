@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,7 +32,7 @@ import { useVouchers } from '@/hooks/use-vouchers';
 import { dateTimeWib } from '@/lib/cafe-time';
 import { billOf, blockedReason as reasonFor, confirmIdentity, orderExtra } from '@/lib/checkout';
 import { showMessage } from '@/lib/confirm';
-import { discountOf, isUsable } from '@/lib/rewards';
+import { discountOf, isDrink, isUsable } from '@/lib/rewards';
 import { scheduleEtaReminder } from '@/lib/notifications';
 import { estimateFinish, orderErrorMessage } from '@/lib/order-workflow';
 import { routes } from '@/lib/routes';
@@ -61,19 +61,19 @@ export default function OrderScreen() {
 
   useScannedTable(setMethod);
 
-  const maxDrinkPrice = Math.max(0, ...items.filter((i) => i.product.category !== 'makanan' && i.product.category !== 'merch').map((i) => i.unitPrice));
+  const drinks = useMemo(() => items.filter((i) => isDrink(i.product.category)).map((i) => ({ id: i.product.id, price: i.unitPrice, base: i.product.price })), [items]);
   // Dibuka dari dompet voucher: pasang sekali. Kalau belanjaannya belum cukup, kekurangannya tertulis di daftar voucher.
   const { voucher: wanted } = useLocalSearchParams<{ voucher?: string }>();
   const applied = useRef(false);
   useEffect(() => {
     if (!wanted || applied.current) return;
-    const voucher = vouchers.find((v) => v.id === wanted && isUsable(v) && discountOf(v, totalPrice, maxDrinkPrice) > 0);
+    const voucher = vouchers.find((v) => v.id === wanted && isUsable(v) && discountOf(v, totalPrice, drinks) > 0);
     if (!voucher) return;
     applied.current = true;
     setDeal((now) => now ?? { type: 'voucher', voucher });
-  }, [wanted, vouchers, totalPrice, maxDrinkPrice]);
+  }, [wanted, vouchers, totalPrice, drinks]);
 
-  const bill = billOf(totalPrice, maxDrinkPrice, method, deal);
+  const bill = billOf(totalPrice, drinks, method, deal);
   const payable = bill.total;
   const blockedReason = reasonFor({
     isOnline,
@@ -261,7 +261,7 @@ export default function OrderScreen() {
           <Btn title="Patungan bareng teman" icon="people-outline" bg={Senja.lilac} small style={{ alignSelf: 'flex-start', marginTop: 16 }} onPress={() => router.push(routes.group)} />
 
           <CheckoutMethod value={method} onChange={setMethod} />
-          {user && info && <VoucherPicker vouchers={vouchers} subtotal={totalPrice} maxDrinkPrice={maxDrinkPrice} value={deal} onChange={setDeal} />}
+          {user && info && <VoucherPicker vouchers={vouchers} subtotal={totalPrice} drinks={drinks} value={deal} onChange={setDeal} />}
 
           <BillCard bill={bill} />
 

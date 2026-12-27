@@ -32,6 +32,7 @@ import { confirmAction, showMessage } from '@/lib/confirm';
 import { translate } from '@/lib/i18n';
 import { addGroupItems, amountsByMember, createGroup, fetchGroup, Group, joinGroup, leaveGroup, placeGroupOrder, removeGroupItem, splitBill } from '@/lib/group-api';
 import { orderErrorMessage, statusLabel } from '@/lib/order-workflow';
+import { isDrink } from '@/lib/rewards';
 import { routes } from '@/lib/routes';
 import { setScannedTable } from '@/lib/table-session';
 
@@ -46,7 +47,7 @@ export default function GroupOrderScreen() {
   const { branch, info, status } = useCafe();
   const { isOnline, feature } = useConfig();
   const { items: cart, clearCart, reloadOrders } = useCart();
-  const { menuOptions, live: menuLive } = useProducts();
+  const { allProducts: products, menuOptions, live: menuLive } = useProducts();
   const { vouchers } = useVouchers();
   const [group, setGroup] = useState<Group | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,8 +120,8 @@ export default function GroupOrderScreen() {
   };
 
   const subtotal = group ? group.items.reduce((n, i) => n + i.unit_price * i.quantity, 0) : 0;
-  const maxDrinkPrice = Math.max(0, ...(group?.items ?? []).filter((i) => i.category !== 'makanan' && i.category !== 'merch').map((i) => i.unit_price));
-  const bill = billOf(subtotal, maxDrinkPrice, method, deal);
+  const drinks = (group?.items ?? []).filter((i) => isDrink(i.category)).map((i) => ({ id: i.product_id, price: i.unit_price, base: products.find((p) => p.id === i.product_id)?.price ?? i.unit_price }));
+  const bill = billOf(subtotal, drinks, method, deal);
   const reason = blockedReason({
     isOnline,
     checkoutOpen: feature('checkout'),
@@ -244,7 +245,7 @@ export default function GroupOrderScreen() {
           {isHost ? (
             <View style={{ marginTop: 10 }}>
               <CheckoutMethod value={method} onChange={setMethod} />
-              {info && <VoucherPicker vouchers={vouchers} subtotal={subtotal} maxDrinkPrice={maxDrinkPrice} value={deal} onChange={setDeal} />}
+              {info && <VoucherPicker vouchers={vouchers} subtotal={subtotal} drinks={drinks} value={deal} onChange={setDeal} />}
               <BillCard bill={bill} />
               {group.items.length > 0 && <Notice text={reason ?? ''} />}
               <Btn title={group.items.length ? 'Pesan untuk semua' : 'Belum ada yang pilih menu'} style={{ marginTop: 16 }} busy={busy} disabled={reason !== null || group.items.length === 0} onPress={() => order(group)} />
