@@ -125,7 +125,7 @@ function TableRow({ table: t, branchId, onChanged }: { table: AdminTable; branch
 const makeStyles = (Senja: Palette) => StyleSheet.create({
   wrap: { marginBottom: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 12 },
-  plate: { alignSelf: 'stretch', width: 84, minHeight: 78, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderRightWidth: Metric.border, borderColor: Senja.ink },
+  plate: { alignSelf: 'stretch', width: 94, minHeight: 78, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRightWidth: Metric.border, borderColor: Senja.ink },
   code: { lineHeight: 26, fontWeight: '900', letterSpacing: -0.3, color: Fixed.ink },
   state: { fontSize: 12, lineHeight: 15, fontWeight: '800', textAlign: 'center', color: Fixed.ink },
   words: { flex: 1, paddingVertical: 10 },

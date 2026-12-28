@@ -85,7 +85,7 @@ const makeStyles = (Senja: Palette) => StyleSheet.create({
   worth: { fontSize: 23, lineHeight: 32, fontWeight: '900', letterSpacing: -0.6, color: Fixed.ink },
   // Garis putus = tepi kiri kotak yang sisanya dipotong: Android tidak menggambar garis putus di satu sisi saja.
   tear: { width: 2, overflow: 'hidden' },
-  tearBox: { width: 12, height: '100%', borderWidth: 2, borderStyle: 'dashed', borderColor: Fixed.ink },
+  tearBox: { position: 'absolute', top: 0, bottom: 0, left: 0, width: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: Fixed.ink },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 11, paddingLeft: 14, paddingRight: 10 },
   title: { fontSize: 16, lineHeight: 21, fontWeight: '900', color: Fixed.ink },
   text: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: Fixed.ink },

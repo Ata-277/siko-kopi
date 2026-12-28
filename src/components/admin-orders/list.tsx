@@ -71,7 +71,7 @@ export default function OrderList({ mode, data, start }: { mode: 'active' | 'his
   }, [orders, bucket, method, query, sort]);
 
   const filtered = query.trim() !== '' || method !== 'all';
-  const name = buckets.find((b) => b.key === bucket)?.label.toLowerCase();
+  const name = buckets.find((b) => b.key === bucket)?.label.toLowerCase().replace(/^pesanan /, '');
   // Penanda hari hanya di arsip: antrean aktif hampir selalu hari ini.
   const dayOf = (o: Order) => startOfDay(new Date(o.created_at).getTime());
 
