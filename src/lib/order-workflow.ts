@@ -200,8 +200,8 @@ export function orderErrorMessage(error: unknown): string {
 // ---------- Estimasi waktu selesai ----------
 // Dasar (rata-rata industri): latte/cappuccino 90–150 detik per minuman (dibulatkan 2 menit per item),
 // target satu pesanan di kedai sekitar 4 menit, pengantaran ojek online sekitar 25–29 menit.
-// shortcut: 1 "menit" dihitung 1 detik supaya alur mudah dites; ganti ETA_UNIT_MS ke 60_000 untuk produksi.
-export const ETA_UNIT_MS = 1000;
+// Untuk mengetes alur dengan cepat, ganti sementara ke 1000 (1 "menit" jadi 1 detik).
+export const ETA_UNIT_MS = 60_000;
 export const ETA_IS_TEST_MODE = ETA_UNIT_MS < 60_000;
 
 export const ETA_MINUTES = {
