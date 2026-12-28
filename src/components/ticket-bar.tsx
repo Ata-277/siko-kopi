@@ -108,7 +108,9 @@ function Ticket({ x, drop, index, part, papers }: { x: SharedValue<number>; drop
   }, [index, swing]);
   const place = useAnimatedStyle(() => ({ transform: [{ translateX: (x.value + 0.5) * part - size / 2 }, { translateY: (drop.value - 1) * HEIGHT }, { rotate: `${swing.value}deg` }] }), [part, size]);
   const colors = dark ? papers : papers.map(() => Fixed.field);
-  const paper = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(x.value, colors.map((_, i) => i), colors) }), [colors.join()]);
+  // Dihitung di luar animasi: React Compiler memindahkan callback map ke luar worklet, dan itu menutup paksa aplikasi di APK.
+  const stops = colors.map((_, i) => i);
+  const paper = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(x.value, stops, colors) }), [colors.join()]);
   return (
     <Animated.View style={[ticket.box, { width: size }, place]}>
       <Animated.View style={[ticket.paper, paper]} />
